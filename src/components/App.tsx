@@ -63,10 +63,15 @@ interface Sesion {
   handle: FileHandle | null;
   /** el archivo está en Google Drive: «Guardar» guarda allí */
   drive: DriveArchivo | null;
+  /** con el archivo en Drive, lo que hay allí según lo último que se bajó o se subió (para saber si otro lo cambió) */
+  enDrive?: ArrayBuffer | Uint8Array | null;
 }
 
 /** Un archivo recién abierto: del disco, de una copia o de Google Drive. */
 type Abierto = Archivo & { drive?: DriveArchivo | null };
+
+/** Los datos que lleva un .ods, en texto, para comparar dos versiones del archivo. */
+const contenido = async (bytes: ArrayBuffer | Uint8Array): Promise<string> => JSON.stringify((await abrir(bytes)).datos);
 
 const nombreCopia = (nombre: string, cuando: string): string => `${nombre.replace(/\.ods$/i, '')} (copia ${cuando.slice(0, 10)}).ods`;
 const fechaDrive = (iso: string): string =>
@@ -146,7 +151,7 @@ export default function App() {
     setError('');
     try {
       const { registro, datos } = await abrir(a.bytes);
-      setSesion({ registro, nombre: a.nombre, handle: a.handle, drive: a.drive ?? null });
+      setSesion({ registro, nombre: a.nombre, handle: a.handle, drive: a.drive ?? null, enDrive: a.drive ? a.bytes : null });
       setDatos(datos);
       setDirty(false);
       setTab('venta');
@@ -271,7 +276,9 @@ export default function App() {
     try {
       await acceso;
       const ahora = await datosDrive(f.id);
-      if (ahora.modificado !== f.modificado) {
+      // Google vuelve a tocar la Hoja después de convertir lo subido, y eso cambia su fecha aunque nadie la haya
+      // editado: solo es un cambio de otro si lo que hay en Drive no es lo último que se bajó o se subió
+      if (ahora.modificado !== f.modificado && !(s.enDrive && await contenido((await bajarDrive(f.id)).bytes) === await contenido(s.enDrive))) {
         const aviso = `${f.nombre} ha cambiado en Google Drive desde que lo abriste (el ${fechaDrive(ahora.modificado)}), quizá desde otro dispositivo.`;
         if (!manual || !confirm(`${aviso} Si guardas, esos cambios se perderán. ¿Guardar igualmente?`)) {
           setAuto('parado');
@@ -279,8 +286,9 @@ export default function App() {
           return;
         }
       }
-      const nuevo = await actualizarDrive(f.id, await guardar(s.registro, d));
-      setSesion(x => (x?.drive?.id === nuevo.id ? { ...x, nombre: nuevo.nombre, drive: nuevo } : x));
+      const bytes = await guardar(s.registro, d);
+      const nuevo = await actualizarDrive(f.id, bytes);
+      setSesion(x => (x?.drive?.id === nuevo.id ? { ...x, nombre: nuevo.nombre, drive: nuevo, enDrive: bytes } : x));
       // si se ha cambiado algo mientras se subía, sigue pendiente (y el automático lo volverá a guardar)
       if (ultimo.current.datos === d) setDirty(false);
       setAuto('');
@@ -324,8 +332,9 @@ export default function App() {
     setBusy(true);
     try {
       await acceso;
-      const f = await subirRegistro(sesion.nombre, await guardar(sesion.registro, datos));
-      setSesion({ ...sesion, nombre: f.nombre, handle: null, drive: f });
+      const bytes = await guardar(sesion.registro, datos);
+      const f = await subirRegistro(sesion.nombre, bytes);
+      setSesion({ ...sesion, nombre: f.nombre, handle: null, drive: f, enDrive: bytes });
       setDirty(false);
       recordar({ nombre: f.nombre, handle: null, bytes: null, drive: f.id });
       setAuto('');

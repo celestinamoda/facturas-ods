@@ -274,7 +274,11 @@ usa ese servidor en vez de arrancar otro, y no lo mates.
     `PAUSA_AUTOGUARDADO` (2,5 s; efecto en `App.tsx`, función `guardarEnDrive(manual)`). Antes compara
     `modifiedTime` con el de cuando se abrió: si cambió (otro dispositivo, o alguien en Hojas de cálculo), el
     automático **se para** (`auto = 'parado'`) y avisa, y «Guardar» pregunta antes de pisarlo. También se para
-    si caduca la sesión de Google (el token no se puede renovar sin un clic): «Guardar» vuelve a entrar. Si
+    si caduca la sesión de Google (el token no se puede renovar sin un clic): «Guardar» vuelve a entrar.
+    **Falso «ha cambiado en Google Drive»** (el usuario lo veía tras cada guardado, igual que en `my-money-ods`):
+    Google vuelve a tocar la Hoja después de convertir lo subido y su `modifiedTime` cambia sin que nadie la edite.
+    Por eso, si la fecha no cuadra, se baja y se comparan los datos (`abrir`, en JSON) con lo último que se bajó o
+    se subió (`Sesion.enDrive`); solo si son distintos se avisa. **Sin probar con Google de verdad.** Si
     falla la red, reintenta cada `PAUSA_REINTENTO` (30 s). No hay fusión de cambios.
   - **Copia de seguridad diaria automática**: tras un guardado en Drive, si `Tienda.copia` no es de hoy, sube una
     copia .ods y apunta la fecha (que el automático guarda enseguida). Con el registro en Drive no sale el aviso
